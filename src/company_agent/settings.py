@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     mode: Mode = "team"
     # Specialists have small, clear tasks, so a simpler model does them. Empty: the same as above.
     specialist_model: str = "claude-sonnet-5-6"
-    specialist_effort: Effort | Literal[""] = ""
+    specialist_effort: Effort | Literal[""] = "low"
 
     max_tool_rounds: int = Field(default=12, ge=1)
     tool_timeout_seconds: float = 30.0

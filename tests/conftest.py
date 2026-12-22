@@ -101,8 +101,10 @@ class Systems:
             raise Refused(str(message.text))
         return message.artifact["structured_content"]
 
-    def chat(self, model: BaseChatModel) -> AbstractAsyncContextManager[ChatService]:
-        return ChatService.open(self.settings, model, self.store)
+    def chat(
+        self, model: BaseChatModel, specialist_model: BaseChatModel | None = None
+    ) -> AbstractAsyncContextManager[ChatService]:
+        return ChatService.open(self.settings, model, self.store, specialist_model)
 
     @property
     def audit(self) -> list[dict[str, Any]]:

@@ -40,6 +40,8 @@ InMode = Annotated[
 
 @app.callback()
 def setup() -> None:
+    # Refusals are normal here, and the page and the record show them.
+    logging.getLogger("fastmcp").setLevel(logging.WARNING)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 
@@ -49,6 +50,12 @@ def create_model(settings: Settings) -> BaseChatModel:
 
     from langchain_anthropic import ChatAnthropic
 
+    extra: dict[str, Any] = {"cache_control": {"type": "ephemeral"}}
+    betas = []
+    if "haiku" not in settings.model:  # Haiku has no fallback on the server.
+        # Another Claude model answers when a safety check declines a harmless request.
+        extra["fallbacks"] = "default"
+        betas = ["server-side-fallback-2026-07-01"]
     return ChatAnthropic(
         model_name=settings.model,
         max_tokens_to_sample=MAX_TOKENS,
@@ -57,10 +64,9 @@ def create_model(settings: Settings) -> BaseChatModel:
         thinking={"type": "adaptive"},
         effort=settings.effort,
         streaming=True,
-        # Another Claude model answers when a safety check declines a harmless request.
-        betas=["server-side-fallback-2026-07-01"],
+        betas=betas,
         # The instructions and tools repeat in every round, so caching them saves most of the input.
-        model_kwargs={"fallbacks": "default", "cache_control": {"type": "ephemeral"}},
+        model_kwargs=extra,
     )
 
 

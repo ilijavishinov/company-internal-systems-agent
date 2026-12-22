@@ -1,12 +1,12 @@
 # Company assistant
 
-A demo of one agent that works with several company systems. You ask in plain language, and it reads BambooHR, Jira, OneDrive and TMA (time management) together, searches the web, and writes Word, Excel and PowerPoint files. It acts with the permissions of the person who asks, and it asks before it changes anything.
+A demo of a team of agents that works with several company systems. You ask in plain language, and it reads BambooHR, Jira, OneDrive and TMA (time management) together, searches the web, and writes Word, Excel and PowerPoint files. It acts with the permissions of the person who asks, and it asks before it changes anything.
 
-Built with LangGraph. Every system is a mock MCP server with invented data.
+A coordinator talks to you, and four specialists look things up: people, projects, files and web. A single agent with all tools is there too, to compare. Built with LangGraph to learn multi-agent architectures. Every system is a mock MCP server with invented data.
 
-![An answer from four systems](docs/answer.png)
+![Two specialists and one answer](docs/answer.png)
 
-[Преглед на македонски](docs/pregled.mk.md) · [Review notes](REVIEW.md) · [Specification](openspec/changes/build-company-agent/)
+**[How the team works](docs/multi-agent.md)** · [Преглед на македонски](docs/pregled.mk.md) · [Review notes](REVIEW.md) · [Specifications](openspec/changes/)
 
 ## Start
 
@@ -29,7 +29,7 @@ The application uses the Claude API when it finds credentials, and otherwise Cla
 
 - **Claude Code**, if `claude` is installed and logged in. No key is needed, and the usage counts towards your plan. The answer appears at once when it is finished.
 
-`COMPANY_AGENT_MODEL_PROVIDER=anthropic` or `claude-code` forces one of them. The default model is `claude-opus-5-6`, which needs 30-day data retention. With zero data retention, set `COMPANY_AGENT_MODEL=claude-opus-5-5`.
+`COMPANY_AGENT_MODEL_PROVIDER=anthropic` or `claude-code` forces one of them. The coordinator uses `claude-opus-5-6` and the specialists `claude-sonnet-5-6`. Opus 5.6 needs 30-day data retention. With zero data retention, set `COMPANY_AGENT_MODEL=claude-opus-5-5`.
 
 ## A demo in ten minutes
 
@@ -37,7 +37,7 @@ Before you start: `uv run company-agent reset`. It creates the data again with c
 
 | As | Ask | What it shows |
 |---|---|---|
-| Ana | Which of our projects is most at risk right now, and why? | One answer from four systems |
+| Ana | Which of our projects is most at risk right now, and why? | Several specialists at once, one answer |
 | Ana | Кој е отсутен следната недела и какви итни задачи има? | Macedonian, people joined with issues |
 | Ana | Write a status report for Helios in Word, for the client meeting. | A document with sources |
 | Ana | Save it in /Projects/Helios | Approval before a change |
@@ -53,24 +53,29 @@ The clients are invented, so a web search about them finds nothing about them. F
 ```bash
 uv run company-agent serve                     # everything
 uv run company-agent ask "..." --as marko      # one question in the terminal
-uv run company-agent tools                     # all tools, and which ones ask first
+uv run company-agent ask "..." --mode single   # the same with one agent
+uv run company-agent compare                   # both modes, same questions, real model
+uv run company-agent tools                     # all tools, which ones ask first, and who has them
 uv run company-agent systems                   # only the MCP servers
 uv run company-agent token jira --as ana       # a token to try one server by hand
 uv run company-agent reset                     # new data
 
-uv run pytest                                  # about 10 seconds, no model, no network
+uv run pytest                                  # about 25 seconds, no model, no network
 uv run pytest -m browser                       # the page in Chrome, scripted model
-uv run pytest -m live                          # six questions to the real model
+uv run pytest -m live                          # six questions to the real models, in both modes
 uv run ruff check . && uv run mypy
 ```
 
 ## How it works
 
 ```
- Browser / CLI → Chat service → LangGraph: prepare → agent ⇄ review → tools
-                                                               │         │
-                                            asks the person ───┘         │ one token per person and system
-                                                                         ▼
+ Browser / CLI → Chat service → Coordinator ──┬─► People ───► BambooHR
+                                   │           ├─► Projects ─► Jira, TMA
+        asks the person before     │           ├─► Files ────► OneDrive
+        every change ◄─────────────┤           └─► Web ──────► Web search
+                                   └─► changes and documents
+                                                    │ one token per person and system
+                                                    ▼
                  MCP servers:  BambooHR │ Jira │ OneDrive │ TMA │ Web search │ Documents
 ```
 
@@ -80,6 +85,7 @@ uv run ruff check . && uv run mypy
 | Who may see what? | `src/company_agent/servers/`, one file per system |
 | In which order does it decide, ask, execute and record? | `src/company_agent/agent/graph.py` |
 | Which systems are connected? | `config/systems.toml` |
+| Who is in the team? | `config/team.toml` and `src/company_agent/agent/team.py` |
 | What is the model told? | `src/company_agent/agent/prompt.py` |
 | What did the agent do? | `var/audit.jsonl` |
 
@@ -100,9 +106,11 @@ Environment variables or a file named `.env`, all with the prefix `COMPANY_AGENT
 | Name | Default | |
 |---|---|---|
 | `MODEL_PROVIDER` | `auto` | `anthropic` or `claude-code` |
-| `MODEL`, `EFFORT` | `claude-opus-5-6`, `medium` | |
+| `MODE` | `team` | `single` for one agent. An existing conversation keeps its mode |
+| `MODEL`, `EFFORT` | `claude-opus-5-6`, `medium` | The coordinator, or the single agent |
+| `SPECIALIST_MODEL`, `SPECIALIST_EFFORT` | `claude-sonnet-5-6`, `low` | |
 | `TAVILY_API_KEY` | | Search with Tavily instead of DuckDuckGo |
-| `MAX_TOOL_ROUNDS` | `12` | Limit per question |
+| `MAX_TOOL_ROUNDS` | `12` | Limit per question, and per task of a specialist |
 | `WEB_PORT`, `SYSTEMS_PORT` | `8000`, `8100` | |
 
 ## Limits

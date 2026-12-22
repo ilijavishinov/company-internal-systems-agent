@@ -305,3 +305,21 @@ def test_specialists_use_a_simpler_model(tmp_path: Path) -> None:
     assert create_model(settings).model == "claude-opus-5-6"  # type: ignore[attr-defined]
     specialist = create_specialist_model(settings)
     assert specialist.model == "claude-sonnet-5-6"  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("name", "fallback"), [("claude-sonnet-5-6", True), ("claude-haiku-5-5", False)]
+)
+def test_specialists_through_the_claude_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fallback: bool
+) -> None:
+    from company_agent.agent.models import create_specialist_model
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    settings = Settings(
+        data_dir=tmp_path, model_provider="anthropic", specialist_model=name, _env_file=None
+    )
+    payload = create_specialist_model(settings)._get_request_payload("Hi")  # type: ignore[attr-defined]
+    assert payload["model"] == name
+    assert payload["thinking"] == {"type": "adaptive"}
+    assert ("fallbacks" in payload) is fallback

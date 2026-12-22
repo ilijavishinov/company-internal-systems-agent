@@ -61,7 +61,7 @@ A specialist can stop for approval, for example for a web search. LangGraph keep
 Both modes have different instructions and tools, and Claude Opus 5.6 rejects a conversation where these change.
 
 ### 8. A stronger model coordinates, a simpler one looks things up
-The coordinator uses Claude Opus 5.6 and the specialists Claude Sonnet 5.6. A specialist has a small, clear task and few tools, and most of the reading happens there, so this is where a cheaper model saves the most. Planning, joining facts and changes stay with the stronger one. `SPECIALIST_MODEL` and `SPECIALIST_EFFORT` change it.
+The coordinator uses Claude Opus 5.6 and the specialists Claude Sonnet 5.6 with effort `low`. A specialist has a small, clear task and few tools, and most of the reading happens there, so this is where a cheaper model saves the most. Planning, joining facts and changes stay with the stronger one. `SPECIALIST_MODEL` and `SPECIALIST_EFFORT` change it.
 *Consequence:* the comparison with the single agent measures the whole arrangement, model choice included. To measure only the architecture, set the same model for both.
 
 ## Risks / Trade-offs
