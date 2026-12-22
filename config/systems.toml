@@ -1,0 +1,33 @@
+# The systems the assistant can use. To replace a mock with the real system, change its url.
+#
+# approval:
+#   "writes"  ask before every tool that its server does not mark as read-only (default)
+#   "always"  ask before every tool
+#   "never"   never ask
+
+[systems.bamboohr]
+label = "BambooHR"
+url = "{base}/bamboohr/mcp"
+
+[systems.jira]
+label = "Jira"
+url = "{base}/jira/mcp"
+
+[systems.onedrive]
+label = "OneDrive"
+url = "{base}/onedrive/mcp"
+
+[systems.tma]
+label = "TMA"
+url = "{base}/tma/mcp"
+
+# A query with an internal name asks first. That rule is in agent/policy.py.
+[systems.web]
+label = "Web search"
+url = "{base}/web/mcp"
+
+# Creates private drafts only. Saving one to OneDrive is a OneDrive tool and asks.
+[systems.documents]
+label = "Documents"
+url = "{base}/documents/mcp"
+approval = "never"

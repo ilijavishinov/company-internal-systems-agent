@@ -1,0 +1,15 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  This is a demo. Every system is a mock MCP server with invented data; no real company data,
+  names or credentials may enter the repository.
+  Permissions and approvals are enforced in code. A prompt is never the only thing that stops
+  the agent from reading or changing something.
+  The user who asks is identified by a signed token. The model never chooses whose data it acts for.
+
+rules:
+  specs:
+    - Every requirement about access or approval needs a scenario for the refused case
+  tasks:
+    - Name the test or command that proves each task

@@ -1,0 +1,24 @@
+# The specialists of the team mode. Each one gets the read-only tools of its systems.
+# The coordinator keeps everything else: changes, documents, and systems that nobody covers.
+#
+# about: tells the coordinator what to ask this specialist.
+
+[specialists.people]
+label = "People"
+systems = ["bamboohr"]
+about = "colleagues, roles, skills, who is away and when, leave balances, salaries"
+
+[specialists.projects]
+label = "Projects"
+systems = ["jira", "tma"]
+about = "clients and projects, progress, issues, deadlines, blocked work, hours worked, budgets"
+
+[specialists.files]
+label = "Files"
+systems = ["onedrive"]
+about = "contracts, meeting notes, risk registers, policies, templates and other documents"
+
+[specialists.web]
+label = "Web"
+systems = ["web"]
+about = "public information from the internet"
