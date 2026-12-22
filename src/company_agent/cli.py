@@ -138,6 +138,7 @@ def compare(
     row("Facts found", lambda g: f"{expected - sum(len(r.missing) for r in g)} of {expected}")
     row("Seconds per answer", lambda g: f"{mean(g, lambda r: r.seconds):.0f}")
     row("Model calls", lambda g: f"{mean(g, lambda r: r.usage['model_calls']):.1f}")
+    row("Failed lookups", lambda g: f"{mean(g, lambda r: r.failed_calls):.1f}")
     row("Tokens read", lambda g: f"{mean(g, lambda r: r.usage['input_tokens']):,.0f}")
     row("Tokens written", lambda g: f"{mean(g, lambda r: r.usage['output_tokens']):,.0f}")
     if any(result.usage["cost_usd"] for result in results):

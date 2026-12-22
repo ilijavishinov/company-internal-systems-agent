@@ -80,6 +80,7 @@ class Result:
     text: str
     seconds: float
     usage: Usage
+    failed_calls: int
 
     @property
     def missing(self) -> list[str]:
@@ -116,7 +117,19 @@ async def _answer(chat: ChatService, question: Question, mode: Mode) -> Result:
         last = await _last(await chat.decide(ANA, thread.id, decisions))
     if last["type"] != "answer":
         raise RuntimeError(f"No answer from mode '{mode}': {last.get('message')}")
-    return Result(question, mode, last["text"], time.perf_counter() - started, last["usage"])
+    return Result(
+        question,
+        mode,
+        last["text"],
+        time.perf_counter() - started,
+        last["usage"],
+        _failed(last["steps"]),
+    )
+
+
+def _failed(steps: list[dict[str, Any]]) -> int:
+    """Refused or failed calls, also those of specialists. Many of them mean wasted work."""
+    return sum((not step["ok"]) + _failed(step.get("steps", [])) for step in steps)
 
 
 async def _last(events: AsyncIterator[Event]) -> Event:

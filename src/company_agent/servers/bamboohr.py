@@ -69,7 +69,9 @@ def create(context: ServerContext) -> FastMCP:
     def bamboohr_whos_out(start_date: str, end_date: str) -> dict[str, Any]:
         """Who is away in a period (dates like 2026-05-31). Only approved absences.
 
-        The type of absence is included only when the person who asks may see it.
+        This is the complete list for the whole company. Requests that wait for approval are not
+        visible here, only to the manager of the person. The type of absence is included only when
+        the person who asks may see it.
         """
         viewer = current_person()
         first, last = parse_period(start_date, end_date)
@@ -91,7 +93,11 @@ def create(context: ServerContext) -> FastMCP:
 
     @server.tool(annotations=READ)
     def bamboohr_get_leave_balance(employee: str = "") -> dict[str, Any]:
-        """Vacation days left and leave requests. Leave `employee` empty for the person who asks."""
+        """Vacation days left and leave requests of one person.
+
+        Works only for the person who asks (leave `employee` empty), for people whose manager that
+        person is, and for HR and the CEO. Do not try it for others.
+        """
         viewer = current_person()
         person = find_person(employee) if employee else viewer
         if not sees_private_absence(viewer, person.email):

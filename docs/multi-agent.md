@@ -78,13 +78,14 @@ Measured on 22 December 2026 with `company-agent compare --runs 2`: three questi
 | | One agent (Opus) | Team (Opus and Sonnet) |
 |---|---|---|
 | Expected facts found | 30 of 30 | 30 of 30 |
-| Seconds | 26 | 62 |
-| Model calls | 2.7 | 11.3 |
-| Tokens read | 33,743 | 81,026 |
-| Tokens written | 2,656 | 12,479 |
-| At API prices | $0.14 | $0.37 |
+| Seconds | 27 | 66 |
+| Model calls | 2.7 | 11.2 |
+| Failed lookups | 0.0 | 0.2 |
+| Tokens read | 36,070 | 75,242 |
+| Tokens written | 2,829 | 11,248 |
+| At API prices | $0.16 | $0.36 |
 
-**On this demo, one agent is the better choice.** It finds the same facts, about 2.4 times faster and for less than half the price. The simpler model does not make the team cheaper, because the team makes four times as many calls and writes every fact twice: once in a report and once in the answer.
+**On this demo, one agent is the better choice.** It finds the same facts, more than twice as fast and for less than half the price. The simpler model does not make the team cheaper, because the team makes four times as many calls and writes every fact twice: once in a report and once in the answer.
 
 This is a small measurement. The mock files are short, there are only 25 tools, and everything ran through Claude Code, which adds a start-up time to every model call. A team should do better when:
 
@@ -93,7 +94,15 @@ This is a small measurement. The mock files are short, there are only 25 tools, 
 - agents must not share access, for example web and internal data,
 - different people build and test the parts.
 
-What the first measurement taught: with effort `medium` the team needed 74 seconds and $0.49. The people specialist asked for the leave balance of every colleague and was refused each time, although nobody needed it. A sentence in its instructions ("stop when you can answer the task") and effort `low` brought it to the numbers above. The first run also reported two missing facts that were in the answers in other words, so the patterns were too narrow. Always read the answers too: `--save answers.md`.
+### What the measurements taught
+
+1. **First run: 74 seconds, $0.49.** The people specialist asked for the leave balance of every colleague and was refused each time.
+2. **Lower effort and "stop when you can answer the task": 62 seconds, $0.37.** Cheaper, but the refused lookups were still there. The steps on the page showed it, the numbers did not.
+3. **The real cause was in the task and in the tool.** The coordinator asked whether each absence was "approved or still pending", and the tool did not say who may use it. The tool descriptions now say so. Refused lookups are almost gone, but the time is about the same.
+
+So: read the tasks and steps, not only the totals, and describe the limits of a tool in the tool itself. The coordinator still asks for more than a question needs, which is the next thing to improve.
+
+The first run also reported two missing facts that were in the answers in other words, so the patterns were too narrow. Read the answers too: `--save answers.md`.
 
 ## Try it yourself
 

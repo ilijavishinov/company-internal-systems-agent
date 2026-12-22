@@ -24,6 +24,7 @@ async def test_both_modes_get_every_question(systems: Systems) -> None:
         (question, mode) for question in QUESTIONS for mode in ("single", "team")
     ]
     assert results[0].usage["model_calls"] == 2
+    assert results[0].failed_calls == 1
     assert "missing production keys" not in results[0].missing
     assert "blocked load test" in results[0].missing
     assert systems.store.read("jira") == before

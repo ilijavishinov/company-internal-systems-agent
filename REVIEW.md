@@ -39,7 +39,7 @@ Each one has my recommendation built in. Tick it, or write what you want instead
 | Tests without a model: permissions, approval, team, recovery, documents, API | 104 passed |
 | Page in Chrome, light and dark, wide and narrow, team at work | 5 passed |
 | Six questions to the real models in both modes, run once each | 12 passed |
-| [Team compared with one agent](docs/multi-agent.md#when-is-a-team-worth-it), 6 answers each | Same facts. The team took 62 s instead of 26 s and cost 2.6 times as much |
+| [Team compared with one agent](docs/multi-agent.md#when-is-a-team-worth-it), 6 answers each | Same facts. The team took 66 s instead of 27 s and cost 2.3 times as much |
 | Word, PowerPoint and Excel files made by the real model | Opened and looked at. Excel totals equal the TMA data |
 | `openspec validate --strict` | Valid |
 
