@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from langchain_core.language_models import BaseChatModel
 from starlette.applications import Starlette
@@ -24,7 +24,7 @@ from company_agent.identity import SESSION_SECONDS, TokenIssuer
 from company_agent.mock.people import COMPANY, DEMO_USERS, PEOPLE
 from company_agent.mock.store import MockStore
 from company_agent.service import ChatService, Conflict, Event, NotFound
-from company_agent.settings import Settings
+from company_agent.settings import Mode, Settings
 
 PAGES = Path(__file__).parent / "pages"
 SESSION_COOKIE = "company_agent_session"
@@ -38,7 +38,11 @@ SECURITY_HEADERS = {
 
 
 def build_web_app(
-    settings: Settings, model: BaseChatModel, store: MockStore, model_label: str
+    settings: Settings,
+    model: BaseChatModel,
+    store: MockStore,
+    model_label: str,
+    specialist_model: BaseChatModel | None = None,
 ) -> Starlette:
     tokens = TokenIssuer(settings.signing_secret())
 
@@ -94,6 +98,7 @@ def build_web_app(
         return JSONResponse(
             {
                 "model": model_label,
+                "mode": settings.mode,
                 "systems": [
                     {"label": system.label, "available": system.name in found}
                     for system in settings.systems()
@@ -120,7 +125,10 @@ def build_web_app(
         thread_id = body.get("thread_id")
         first: list[Event] = []
         if thread_id is None:
-            thread = await chat.create_thread(email, text)
+            mode = body.get("mode", settings.mode)
+            if mode not in get_args(Mode):
+                raise HTTPException(400, "The mode is 'team' or 'single'.")
+            thread = await chat.create_thread(email, text, mode)
             thread_id = thread.id
             first.append({"type": "thread", "id": thread.id, "title": thread.title})
         return _event_stream(first, await chat.ask(email, str(thread_id), text))
@@ -154,7 +162,7 @@ def build_web_app(
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        async with ChatService.open(settings, model, store) as chat:
+        async with ChatService.open(settings, model, store, specialist_model) as chat:
             app.state.service = chat
             yield
 

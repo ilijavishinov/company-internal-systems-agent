@@ -61,6 +61,17 @@ def test_status(page: Page) -> None:
     assert len(status["systems"]) == 6 and all(s["available"] for s in status["systems"])
 
 
+def test_mode_of_a_new_conversation(page: Page) -> None:
+    ana = page.as_person(ANA)
+    assert ana.get("/api/status").json()["mode"] == "single"
+    assert ana.post("/api/ask", json={"text": "x", "mode": "swarm"}).status_code == 400
+    assert ana.get("/api/threads").json()["threads"] == []
+    page.model.replies = [AIMessage("Hello.")]
+    [started, *_, answer] = events(ana.post("/api/ask", json={"text": "x", "mode": "team"}))
+    assert ana.get(f"/api/threads/{started['id']}").json()["mode"] == "team"
+    assert answer["usage"]["model_calls"] == 1
+
+
 def test_document_and_privacy(page: Page) -> None:
     ana, marko = page.as_person(ANA), page.as_person(MARKO)
     page.model.replies = [calls(REPORT), AIMessage("The report is ready.")]

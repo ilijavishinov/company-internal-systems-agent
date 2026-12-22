@@ -22,8 +22,15 @@ def choose_provider(settings: Settings) -> str:
     return "claude-code"
 
 
+def model_label(settings: Settings) -> str:
+    """What the page and the command line show."""
+    models = settings.model
+    if settings.specialist_model and settings.specialist_model != settings.model:
+        models += f", specialists {settings.specialist_model}"
+    return f"{models} through {choose_provider(settings)}"
+
+
 def create_specialist_model(settings: Settings) -> BaseChatModel:
-    """The model of the specialists. By default the same as the coordinator's."""
     return create_model(
         settings.model_copy(
             update={

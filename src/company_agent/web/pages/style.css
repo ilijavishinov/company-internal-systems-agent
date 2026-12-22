@@ -56,6 +56,14 @@ main { display: flex; flex-direction: column; min-height: 0; }
 .steps .ok .state { color: var(--good); }
 .steps .failed .state { color: var(--bad); }
 .steps p { margin: 2px 0 6px 16px; }
+.task { margin: 4px 0 8px; }
+.task .who { color: var(--ink); }
+.task .who b { font-weight: 600; }
+.steps .task .assignment { margin: 0 0 4px; max-width: 70ch; }
+.task > .steps { margin: 4px 0; }
+.task > .steps:empty { display: none; }
+.task .report { color: var(--ink); border-left: 2px solid var(--accent); padding-left: 12px; margin: 6px 0; max-height: 320px; overflow-y: auto; }
+.task .report p { margin: 0 0 8px; }
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 6px 0 8px 16px; }
 dt { color: var(--soft); }
 dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 240px; overflow-y: auto; }
@@ -70,7 +78,7 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink
 table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 14px 6px 0; text-align: left; vertical-align: top; }
 th { color: var(--soft); font-weight: 600; }
-.sources { font-size: 13px; color: var(--soft); }
+.sources, .usage { font-size: 13px; color: var(--soft); }
 .working { color: var(--soft); font-size: 14px; }
 .working::after { content: "…"; animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: .2; } }

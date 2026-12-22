@@ -298,9 +298,19 @@ def _specialist_node(member: Specialist, worker: Agent, audit: AuditLog) -> Any:
     return specialist
 
 
-def unknown_outcomes(messages: Sequence[AnyMessage]) -> list[ToolMessage]:
-    """Results for calls that were cut off, so that the conversation can go on."""
-    return [_failed(call, UNKNOWN_OUTCOME) for call in _open_calls(messages)]
+def close_interrupted(messages: Sequence[AnyMessage]) -> list[ToolMessage]:
+    """All results for the last calls, so that the conversation can go on after an interruption.
+
+    Results that exist are repeated on purpose. A specialist that finished before the interruption
+    is visible in the state, but LangGraph has not saved it with the conversation yet. Messages
+    that are saved already keep their id, so they are not doubled.
+    """
+    finished: list[ToolMessage] = []
+    for message in reversed(messages):
+        if not isinstance(message, ToolMessage):
+            break
+        finished.insert(0, message)
+    return [*finished, *(_failed(call, UNKNOWN_OUTCOME) for call in _open_calls(messages))]
 
 
 async def _run_call(

@@ -47,8 +47,8 @@ class Settings(BaseSettings):
     effort: Effort = "medium"
     # How new conversations are answered: by a coordinator with specialists, or by one agent.
     mode: Mode = "team"
-    # Empty means the same as above.
-    specialist_model: str = ""
+    # Specialists have small, clear tasks, so a simpler model does them. Empty: the same as above.
+    specialist_model: str = "claude-sonnet-5-6"
     specialist_effort: Effort | Literal[""] = ""
 
     max_tool_rounds: int = Field(default=12, ge=1)

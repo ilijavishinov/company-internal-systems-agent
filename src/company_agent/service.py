@@ -22,7 +22,7 @@ from company_agent.agent.graph import (
     Agent,
     AgentContext,
     build_agent,
-    unknown_outcomes,
+    close_interrupted,
 )
 from company_agent.agent.prompt import question, question_text
 from company_agent.agent.record import sources_of, steps_of, usage_of
@@ -187,7 +187,8 @@ class ChatService:
             state = await agent.aget_state(config)
             if _waiting(state):
                 raise Conflict("Decide on the waiting actions first.")
-            if results := unknown_outcomes(state.values.get("messages", [])):
+            unfinished = state.values.get("messages", []) if state.next else []
+            if results := close_interrupted(unfinished):
                 await agent.aupdate_state(config, {"messages": results}, as_node="stop")
             message = question(text, self._store.today())
             return await self._start(agent, email, thread_id, {"messages": [message]})

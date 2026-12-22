@@ -12,7 +12,7 @@ from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 from company_agent.servers.host import running_in_background
 from company_agent.web.app import build_web_app
-from conftest import ScriptedModel, Systems, calls, free_port
+from conftest import ScriptedModel, ScriptedTeam, Systems, calls, free_port
 
 pytestmark = pytest.mark.browser
 
@@ -133,3 +133,67 @@ def test_narrow_screen(opened: tuple) -> None:
     expect(page.locator(".answer table")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     picture(page, f"narrow-{scheme}")
+
+
+def test_a_team_at_work(systems: Systems, browser: Browser) -> None:
+    def search(query: str, ids: str) -> AIMessage:
+        return calls(("web_search", {"query": query}), ids=ids)
+
+    away = ("bamboohr_whos_out", {"start_date": "2026-05-18", "end_date": "2026-05-22"})
+    urgent = ("jira_search_issues", {"project": "HEL", "overdue_only": True})
+    model = ScriptedTeam(
+        replies={
+            "coordinator": [
+                calls(
+                    ("ask_people", {"task": "Who is away from 18 to 22 May 2026?"}),
+                    ("ask_projects", {"task": "Which issues of Helios (HEL) are overdue?"}),
+                    ("ask_web", {"task": "Recent news about Nordlys Grid."}),
+                ),
+                AIMessage(ANSWER),
+            ],
+            "people": [calls(away, ids="a"), AIMessage("**Marko** is away all week.")],
+            "projects": [calls(urgent, ids="b"), AIMessage("HEL-8 is overdue.")],
+            "web": [search("Nordlys Grid news", "c"), AIMessage("Nothing recent.")],
+        }
+    )
+    settings = systems.settings.model_copy(update={"mode": "team"})
+    port = free_port()
+    app = build_web_app(settings, model, systems.store, "scripted")
+    with running_in_background(app, "127.0.0.1", port):
+        page = browser.new_page(viewport={"width": 1200, "height": 1000})
+        problems: list[str] = []
+        page.on("pageerror", lambda error: problems.append(str(error)))
+        page.goto(f"http://127.0.0.1:{port}")
+        expect(page.locator("#mode")).to_have_value("team")
+        page.locator("#text").fill("Who is away, what is urgent, any news?")
+        page.keyboard.press("Enter")
+        expect(page.locator(".approval")).to_contain_text("For the Web specialist")
+        expect(page.locator(".task")).to_have_count(3)
+        expect(page.locator(".task").last).to_contain_text("waits for your decision")
+        expect(page.locator("#mode")).to_be_disabled()
+        picture(page, "team-approval")
+        page.get_by_role("button", name="Approve").click()
+        expect(page.locator(".answer table")).to_be_visible()
+
+        def check() -> None:
+            page.locator(".step-box").evaluate("box => box.open = true")
+            for name, inner in (("People", "whos out"), ("Projects", "search issues")):
+                task = page.locator(".task", has_text=f"{name} specialist")
+                expect(task.locator(".steps > li")).to_have_count(1)
+                expect(task.locator(".steps > li.ok")).to_contain_text(inner)
+            expect(page.locator(".turn")).to_contain_text("8 model calls")
+
+        check()
+        page.locator(".task").first.get_by_text("Report", exact=True).click()
+        expect(page.locator(".report strong").first).to_have_text("Marko")
+        picture(page, "team-answer")
+        # The same after opening it again. A new conversation can use the other mode.
+        page.locator("#new").click()
+        page.locator("#mode").select_option("single")
+        page.locator("#threads button").first.click()
+        expect(page.locator("#mode")).to_have_value("team")
+        check()
+        page.locator("#new").click()
+        expect(page.locator("#mode")).to_have_value("single")
+        assert problems == []
+        page.close()

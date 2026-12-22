@@ -17,6 +17,8 @@ const LONG_STEP_LIST = 5;
 let threadId = null;
 let busy = false;
 let waiting = false;
+let chosenMode = "team"; // for the next new conversation
+let modeKnown = false;
 
 async function api(path, body) {
   const options = body && {
@@ -66,12 +68,13 @@ class Turn {
     this.extras = element("div");
     this.answer = element("div", { className: "answer" });
     this.sources = element("div", { className: "sources" });
+    this.usage = element("div", { className: "usage" });
     this.working = element("div", { className: "working", hidden: true }, "Working");
     this.byId = new Map();
     this.text = "";
     this.node = element("section", { className: "turn" },
       element("div", { className: "question" }, question),
-      this.stepBox, this.answer, this.extras, this.sources, this.working);
+      this.stepBox, this.answer, this.extras, this.sources, this.usage, this.working);
     $("conversation").append(this.node);
   }
 
@@ -80,12 +83,16 @@ class Turn {
     if (!item) {
       item = element("li");
       this.byId.set(data.id, item);
-      this.steps.append(item);
+      // The calls of a specialist are listed inside its task.
+      const task = this.byId.get(data.task_id);
+      if (task) task.querySelector("ul").append(item);
+      else this.steps.append(item);
       this.stepBox.hidden = false;
       this.stepCount.textContent = this.byId.size === 1 ? "1 step" : `${this.byId.size} steps`;
     }
     const finished = "ok" in data;
     item.className = finished ? (data.ok ? "ok" : "failed") : "";
+    if (data.specialist) return this.task(item, data, finished);
     const state = finished ? (data.ok ? "✓" : "not completed") : "…";
     item.replaceChildren(element("details", {},
       element("summary", {}, element("b", {}, data.system || "Unknown"), ` ${readable(data.tool ?? "")}`,
@@ -93,6 +100,20 @@ class Turn {
       argumentList(data.arguments ?? {})));
     if (data.error) item.append(element("p", {}, data.error));
     if (data.document) this.document(data.document);
+  }
+
+  task(item, data, finished) {
+    item.classList.add("task");
+    const inner = item.querySelector("ul") ?? element("ul", { className: "steps" });
+    const report = element("details", { hidden: !data.report }, element("summary", {}, "Report"),
+      element("div", { className: "report" }, markdown(data.report ?? "")));
+    const state = finished ? (data.ok ? "✓" : "no report") : "working…";
+    item.replaceChildren(
+      element("div", { className: "who" }, element("b", {}, `${data.system} specialist`),
+        element("span", { className: "state" }, state)),
+      element("p", { className: "assignment" }, data.arguments?.task ?? ""), inner, report);
+    if (data.error) item.append(element("p", {}, data.error));
+    (data.steps ?? []).forEach((step) => this.step(step));
   }
 
   document({ id, filename }) {
@@ -105,12 +126,15 @@ class Turn {
     this.answer.replaceChildren(markdown(this.text));
   }
 
-  finish({ text, sources }) {
+  finish({ text, sources, usage }) {
     this.text = text;
     this.answer.replaceChildren(markdown(text));
     // A long list would push the answer out of view.
     this.stepBox.open = this.byId.size <= LONG_STEP_LIST;
     this.sources.textContent = sources.length ? `Sources: ${sources.join(", ")}` : "";
+    const count = (number) => number.toLocaleString("en");
+    this.usage.textContent = usage.model_calls
+      ? `${usage.model_calls} model calls, ${count(usage.input_tokens)} tokens read, ${count(usage.output_tokens)} written` : "";
   }
 
   fail(message) {
@@ -121,6 +145,8 @@ class Turn {
   approve(actions) {
     const decisions = {};
     for (const action of actions) {
+      const state = this.byId.get(action.task_id)?.querySelector(".state");
+      if (state) state.textContent = "waits for your decision";
       const reason = element("input", { placeholder: "Reason, if you reject (optional)", maxLength: 500 });
       reason.setAttribute("aria-label", "Reason for rejecting");
       const yes = element("button", { type: "button" }, "Approve");
@@ -128,6 +154,7 @@ class Turn {
       const buttons = element("div", { className: "buttons" }, yes, no, reason);
       const card = element("div", { className: "approval" },
         element("h2", {}, `${action.system}: ${readable(action.tool)}`),
+        element("p", { className: "hint", hidden: !action.agent }, `For the ${action.agent} specialist`),
         element("p", { className: "hint" }, action.reason),
         argumentList(action.arguments), buttons);
       const decide = (approved) => {
@@ -150,6 +177,8 @@ class Turn {
 function update() {
   $("send").disabled = busy || waiting;
   $("person").disabled = busy;
+  // A conversation keeps the mode it began with.
+  $("mode").disabled = busy || threadId !== null;
   $("text").placeholder = waiting ? "Decide on the action above first" : "Ask about people, projects, hours or files";
 }
 
@@ -203,11 +232,12 @@ function ask(text) {
   if (!threadId) $("conversation").replaceChildren();
   $("text").value = "";
   resize();
-  follow(new Turn(text), "/api/ask", { text, thread_id: threadId });
+  follow(new Turn(text), "/api/ask", { text, thread_id: threadId, mode: $("mode").value });
 }
 
 function startPage() {
   threadId = null;
+  $("mode").value = chosenMode;
   waiting = false;
   const items = EXAMPLES.map((text) =>
     element("li", {}, element("button", { type: "button", onclick: () => ask(text) }, text)));
@@ -221,8 +251,9 @@ function startPage() {
 
 async function openThread(id) {
   if (busy) return;
-  const { turns, waiting: actions, running } = await (await api(`/api/threads/${id}`)).json();
+  const { mode, turns, waiting: actions, running } = await (await api(`/api/threads/${id}`)).json();
   threadId = id;
+  $("mode").value = mode;
   $("conversation").replaceChildren();
   let turn;
   for (const data of turns) {
@@ -250,8 +281,10 @@ async function loadThreads() {
 // --- Person and status ----------------------------------------------------------------------
 
 async function loadStatus() {
-  const { model, systems, data_age_days: age } = await (await api("/api/status")).json();
+  const { model, mode, systems, data_age_days: age } = await (await api("/api/status")).json();
   $("model").textContent = `Model: ${model}`;
+  if (!modeKnown) $("mode").value = chosenMode = mode;
+  modeKnown = true;
   $("systems").replaceChildren(...systems.map(({ label, available }) =>
     element("li", { className: available ? "" : "down", title: available ? "Available" : "Not available" }, label)));
   $("notice").hidden = age < 3;
@@ -276,6 +309,7 @@ $("person").append(...people.map(({ email, name }) => element("option", { value:
 $("person").value = current ?? people[0].email;
 const selected = () => people.find(({ email }) => email === $("person").value);
 $("person").onchange = () => choosePerson(selected());
+$("mode").onchange = () => { chosenMode = $("mode").value; };
 $("new").onclick = () => { if (!busy) startPage(); };
 $("ask").onsubmit = (event) => { event.preventDefault(); ask($("text").value); };
 $("text").oninput = resize;

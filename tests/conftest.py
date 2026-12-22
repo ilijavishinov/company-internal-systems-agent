@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import socket
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager
@@ -144,3 +145,40 @@ def systems(running_systems: Systems) -> Systems:
     for name in ("audit.jsonl", "conversations.sqlite", "checkpoints.sqlite"):
         (running_systems.settings.data_dir / name).unlink(missing_ok=True)
     return running_systems
+
+
+class ScriptedTeam(BaseChatModel):
+    """Gives each member of the team its own prepared replies, because they work at once.
+
+    `log` keeps who was asked, in order. A reply can be a function, for example to wait."""
+
+    replies: dict[str, list[Any]]
+    log: list[tuple[str, list[BaseMessage]]] = Field(default_factory=list)
+    tools_seen: dict[str, list[str]] = Field(default_factory=dict)
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted-team"
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
+        return self.bind(tool_names=[tool["name"] for tool in tools])
+
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        raise NotImplementedError
+
+    async def _agenerate(
+        self, messages: list[BaseMessage], *args: Any, tool_names: Any = (), **kwargs: Any
+    ) -> ChatResult:
+        found = re.match(r"You are the (\w+) specialist", str(messages[0].content))
+        role = found[1].lower() if found else "coordinator"
+        self.log.append((role, messages))
+        self.tools_seen[role] = list(tool_names)
+        reply = self.replies[role].pop(0)
+        if callable(reply):
+            reply = await reply()
+        if isinstance(reply, Exception):
+            raise reply
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+    def seen_by(self, role: str) -> list[list[BaseMessage]]:
+        return [messages for name, messages in self.log if name == role]
