@@ -46,9 +46,18 @@ def setup() -> None:
 
 
 @app.command()
-def serve() -> None:
+def serve(
+    port: Annotated[
+        int | None, typer.Option(help="Port of the page. 0 takes free ports for everything")
+    ] = None,
+) -> None:
     """Start the mock systems and the web page."""
     settings = Settings()
+    if port == 0:
+        settings.web_port = host.free_port(settings.host)
+        settings.systems_port = host.free_port(settings.host)
+    elif port is not None:
+        settings.web_port = port
     store = open_store(settings)
     label = model_label(settings)
     web = build_web_app(

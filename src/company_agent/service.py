@@ -7,7 +7,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Self
 
@@ -33,6 +33,7 @@ from company_agent.identity import TokenIssuer
 from company_agent.mock.people import PEOPLE
 from company_agent.mock.store import MockStore
 from company_agent.settings import Mode, Settings
+from company_agent.trace import ROOT, TraceStore, TurnTrace
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,9 @@ class ChatService:
         toolboxes: ToolboxFactory,
         threads: ThreadTable,
         store: MockStore,
+        traces: TraceStore,
     ) -> None:
+        self._traces = traces
         self._default_mode = default_mode
         self._agents = agents
         self._toolboxes = toolboxes
@@ -146,13 +149,15 @@ class ChatService:
                 "single": build_agent(model, audit, checkpointer, rounds),
                 "team": build_agent(model, audit, checkpointer, rounds, team, specialist_model),
             }
-            service = cls(agents, settings.mode, toolboxes, threads, store)
+            traces = TraceStore(settings.data_dir / "traces.sqlite", settings.trace_content)
+            service = cls(agents, settings.mode, toolboxes, threads, store, traces)
             try:
                 yield service
             finally:
                 # Let running turns finish their current writes before the database closes.
                 if service._running:
                     await asyncio.wait(list(service._running.values()), timeout=30)
+                traces.close()
 
     async def toolbox(self, email: str) -> Toolbox:
         return await self._toolboxes.open(email)
@@ -179,6 +184,22 @@ class ChatService:
             "running": thread_id in self._running,
         }
 
+    async def trace(self, email: str, thread_id: str) -> list[dict[str, Any]]:
+        """All steps of a conversation, without their content."""
+        agent = self._agents[await self._mode(email, thread_id)]
+        waiting = _waiting(await agent.aget_state(_config(thread_id)))
+        if thread_id not in self._running and not waiting:
+            self._traces.close_interrupted(thread_id)
+        return self._traces.steps(thread_id)
+
+    async def step(self, email: str, thread_id: str, turn: int, step_id: str) -> dict[str, Any]:
+        """What was sent and received in one step."""
+        await self._mode(email, thread_id)
+        content = self._traces.content(thread_id, turn, step_id)
+        if content is None:
+            raise NotFound
+        return {**content, "kept": self._traces.keep_content}
+
     async def ask(self, email: str, thread_id: str, text: str) -> AsyncIterator[Event]:
         """Start a turn. Its events can be read, but it also goes on when nobody reads them."""
         agent = self._agents[await self._mode(email, thread_id)]
@@ -191,7 +212,9 @@ class ChatService:
             if results := close_interrupted(unfinished):
                 await agent.aupdate_state(config, {"messages": results}, as_node="stop")
             message = question(text, self._store.today())
-            return await self._start(agent, email, thread_id, {"messages": [message]})
+            turn = _count_questions(state) + 1
+            TurnTrace(self._traces, thread_id, turn).close_earlier()
+            return await self._start(agent, email, thread_id, turn, {"messages": [message]}, text)
 
     async def decide(
         self, email: str, thread_id: str, decisions: dict[str, dict[str, Any]]
@@ -210,7 +233,8 @@ class ChatService:
                 item.id: {action["id"]: decisions[action["id"]] for action in item.value}
                 for item in state.interrupts
             }
-            return await self._start(agent, email, thread_id, Command(resume=answers))
+            turn = _count_questions(state)
+            return await self._start(agent, email, thread_id, turn, Command(resume=answers))
 
     async def wait(self, thread_id: str) -> None:
         """Wait until the running turn of a conversation is finished."""
@@ -238,19 +262,34 @@ class ChatService:
                 del self._running[thread_id]
 
     async def _start(
-        self, agent: Agent, email: str, thread_id: str, graph_input: Any
+        self,
+        agent: Agent,
+        email: str,
+        thread_id: str,
+        turn: int,
+        graph_input: Any,
+        text: str | None = None,
     ) -> AsyncIterator[Event]:
-        context = AgentContext(
-            PEOPLE[email], thread_id, await self._toolboxes.open(email), self._store.today()
-        )
+        toolbox = await self._toolboxes.open(email)
+        trace = TurnTrace(self._traces, thread_id, turn)
+        context = AgentContext(PEOPLE[email], thread_id, toolbox, self._store.today(), trace)
+        name = "Coordinator" if agent is self._agents["team"] else "Assistant"
         events: asyncio.Queue[Event | None] = asyncio.Queue()
+        # The first step begins and ends outside the graph, where there is no stream to write to.
+        root = replace(trace, emit=events.put_nowait)
 
         async def run() -> None:
             try:
+                root.start(ROOT, "agent", name, "", {"question": text})
                 async for event in _events(agent, graph_input, context):
+                    if event["type"] == "approval":
+                        root.wait(ROOT)
+                    elif event["type"] == "answer":
+                        root.finish(ROOT, "ok", {"answer": event["text"]})
                     events.put_nowait(event)
             except Exception as error:
                 logger.exception("The turn failed")
+                root.finish(ROOT, "failed", {"error": _explain(error)})
                 events.put_nowait({"type": "error", "message": _explain(error)})
             finally:
                 self._running.pop(thread_id, None)
@@ -285,6 +324,11 @@ async def _events(agent: Agent, graph_input: Any, context: AgentContext) -> Asyn
 
 def _config(thread_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": thread_id}, "recursion_limit": 1000}
+
+
+def _count_questions(state: Any) -> int:
+    messages = state.values.get("messages", [])
+    return sum(isinstance(message, HumanMessage) for message in messages)
 
 
 def _waiting(state: Any) -> list[dict[str, Any]]:

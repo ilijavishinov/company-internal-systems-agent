@@ -1,4 +1,5 @@
 import { element, markdown } from "./markdown.js";
+import { Observer } from "./observe.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,6 +14,9 @@ const EXAMPLES = [
 ];
 
 const LONG_STEP_LIST = 5;
+
+const observer = new Observer($("observe"), $("observe-open"),
+  async (turn, id) => (await api(`/api/threads/${threadId}/trace/${turn}?id=${encodeURIComponent(id)}`)).json());
 
 let threadId = null;
 let busy = false;
@@ -62,6 +66,7 @@ function argumentList(values) {
 
 class Turn {
   constructor(question) {
+    this.number = document.querySelectorAll("#conversation .turn").length + 1;
     this.steps = element("ul", { className: "steps" });
     this.stepCount = element("summary");
     this.stepBox = element("details", { className: "step-box", open: true, hidden: true }, this.stepCount, this.steps);
@@ -135,6 +140,8 @@ class Turn {
     const count = (number) => number.toLocaleString("en");
     this.usage.textContent = usage.model_calls
       ? `${usage.model_calls} model calls, ${count(usage.input_tokens)} tokens read, ${count(usage.output_tokens)} written` : "";
+    this.usage.append(" ", element("button", { type: "button", className: "link", onclick: () => observer.open(this.number) },
+      "Observe this answer"));
   }
 
   fail(message) {
@@ -198,6 +205,8 @@ async function follow(turn, path, body) {
       if (event.type === "thread") {
         threadId = event.id;
         loadThreads();
+      } else if (event.type === "step") {
+        observer.step(event.step);
       } else if (event.type === "text") {
         turn.write(event.text);
       } else if (event.type === "tool_start" || event.type === "tool_end") {
@@ -232,11 +241,14 @@ function ask(text) {
   if (!threadId) $("conversation").replaceChildren();
   $("text").value = "";
   resize();
-  follow(new Turn(text), "/api/ask", { text, thread_id: threadId, mode: $("mode").value });
+  const turn = new Turn(text);
+  observer.begin($("mode").value, turn.number);
+  follow(turn, "/api/ask", { text, thread_id: threadId, mode: $("mode").value });
 }
 
 function startPage() {
   threadId = null;
+  observer.clear();
   $("mode").value = chosenMode;
   waiting = false;
   const items = EXAMPLES.map((text) =>
@@ -261,6 +273,7 @@ async function openThread(id) {
     data.steps.forEach((step) => turn.step(step));
     turn.finish(data);
   }
+  observer.load(mode, (await (await api(`/api/threads/${id}/trace`)).json()).steps);
   waiting = actions.length > 0;
   if (waiting) turn.approve(actions);
   if (running && turn) turn.fail("The assistant is still working on this. Open the conversation again in a moment.");
@@ -281,8 +294,9 @@ async function loadThreads() {
 // --- Person and status ----------------------------------------------------------------------
 
 async function loadStatus() {
-  const { model, mode, systems, data_age_days: age } = await (await api("/api/status")).json();
+  const { model, mode, systems, agents, data_age_days: age } = await (await api("/api/status")).json();
   $("model").textContent = `Model: ${model}`;
+  observer.setAgents(agents, chosenMode);
   if (!modeKnown) $("mode").value = chosenMode = mode;
   modeKnown = true;
   $("systems").replaceChildren(...systems.map(({ label, available }) =>
@@ -309,7 +323,7 @@ $("person").append(...people.map(({ email, name }) => element("option", { value:
 $("person").value = current ?? people[0].email;
 const selected = () => people.find(({ email }) => email === $("person").value);
 $("person").onchange = () => choosePerson(selected());
-$("mode").onchange = () => { chosenMode = $("mode").value; };
+$("mode").onchange = () => { chosenMode = $("mode").value; observer.showMode(chosenMode); };
 $("new").onclick = () => { if (!busy) startPage(); };
 $("ask").onsubmit = (event) => { event.preventDefault(); ask($("text").value); };
 $("text").oninput = resize;

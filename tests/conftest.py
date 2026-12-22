@@ -144,7 +144,14 @@ def systems(running_systems: Systems) -> Systems:
     running_systems.store.reset()
     running_systems.search.queries.clear()
     running_systems.search.fails = False
-    for name in ("audit.jsonl", "conversations.sqlite", "checkpoints.sqlite"):
+    for name in (
+        "audit.jsonl",
+        "conversations.sqlite",
+        "checkpoints.sqlite",
+        "traces.sqlite",
+        "traces.sqlite-wal",
+        "traces.sqlite-shm",
+    ):
         (running_systems.settings.data_dir / name).unlink(missing_ok=True)
     return running_systems
 

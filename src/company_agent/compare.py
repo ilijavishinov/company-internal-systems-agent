@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import socket
 import tempfile
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -23,6 +22,7 @@ from company_agent.agent.record import Usage
 from company_agent.application import mock_systems, open_store
 from company_agent.mock.people import email_of
 from company_agent.mock.store import MockStore
+from company_agent.servers.host import free_port
 from company_agent.service import ChatService, Event
 from company_agent.settings import Mode, Settings
 
@@ -142,10 +142,8 @@ async def _last(events: AsyncIterator[Event]) -> Event:
 @contextmanager
 def separate_systems(settings: Settings) -> Iterator[tuple[Settings, MockStore]]:
     """Fresh systems in a temporary folder, so that the demo's data does not change."""
-    with tempfile.TemporaryDirectory(prefix="company-agent-") as folder, socket.socket() as probe:
-        probe.bind((settings.host, 0))
-        port = probe.getsockname()[1]
-        probe.close()
+    with tempfile.TemporaryDirectory(prefix="company-agent-") as folder:
+        port = free_port(settings.host)
         own = settings.model_copy(update={"data_dir": Path(folder), "systems_port": port})
         store = open_store(own)
         with mock_systems(own, store):

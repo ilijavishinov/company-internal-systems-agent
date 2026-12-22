@@ -1,6 +1,6 @@
 # Review notes
 
-The demo is built and works. Two OpenSpec changes stay open until you approve them: `build-company-agent` and `add-specialist-team`.
+The demo is built and works. Three OpenSpec changes stay open until you approve them: `build-company-agent`, `add-specialist-team` and `add-observability`.
 
 ## Review in about 30 minutes
 
@@ -30,14 +30,15 @@ Each one has my recommendation built in. Tick it, or write what you want instead
 | [ ] | Web queries with internal names ask first | The query itself tells an outsider who your clients are | `"always"` or `"never"` for `web` |
 | [ ] | The agent cannot open web pages, only search results | A hidden instruction could send data out through an address | Add a tool that opens only pages from the last search. Answers get deeper |
 | [x] | Specialists use Claude Sonnet 5.6, effort `low` | Your choice: small, clear tasks | `COMPANY_AGENT_SPECIALIST_MODEL` |
+| [ ] | Traces are recorded by the application itself and stay on this machine | A platform such as LangSmith would receive company data | LangSmith, or Langfuse on your own server |
 | [ ] | Claude Opus 5.6 coordinates, effort `medium` | Joining facts and changes need the stronger model | `COMPANY_AGENT_MODEL`. Needs 30-day data retention |
 
 ## What was checked
 
 | Check | Result |
 |---|---|
-| Tests without a model: permissions, approval, team, recovery, documents, API | 104 passed |
-| Page in Chrome, light and dark, wide and narrow, team at work | 5 passed |
+| Tests without a model: permissions, approval, team, traces, recovery, documents, API | 109 passed |
+| Page in Chrome, light and dark, wide and narrow, team at work, observing | 6 passed |
 | Six questions to the real models in both modes, run once each | 12 passed |
 | [Team compared with one agent](docs/multi-agent.md#when-is-a-team-worth-it), 6 answers each | Same facts. The team took 66 s instead of 27 s and cost 2.3 times as much |
 | Word, PowerPoint and Excel files made by the real model | Opened and looked at. Excel totals equal the TMA data |
@@ -62,7 +63,7 @@ In the planted test, neither mode followed the hidden instructions in the vendor
 - A system that is down when a conversation starts stays missing in that conversation. Start a new one.
 - With Claude Code as the model, an answer appears at once when it is finished. With the API it appears while it is written.
 - The LangChain module for MCP is marked as beta. It is used only in `agent/toolbox.py`.
-- Conversations and the record of tool calls contain company data in plain files under `var/`. There is no automatic deletion.
+- Conversations, traces and the record of tool calls contain company data in plain files under `var/`. There is no automatic deletion.
 
 ## Files that OpenSpec added
 
@@ -71,4 +72,4 @@ In the planted test, neither mode followed the hidden instructions in the vendor
 ## How to answer
 
 - **Changes:** write them into this file or say them in Claude Code. I update the specs first, then the code.
-- **Approval:** run `openspec archive build-company-agent`, then `openspec archive add-specialist-team`. The specs then become the current specification in `openspec/specs/`.
+- **Approval:** run `openspec archive build-company-agent`, then `openspec archive add-specialist-team` and `openspec archive add-observability`. The specs then become the current specification in `openspec/specs/`.

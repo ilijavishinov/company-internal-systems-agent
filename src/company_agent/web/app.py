@@ -20,6 +20,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from company_agent.agent.team import Team
+from company_agent.agent.toolbox import Toolbox
 from company_agent.identity import SESSION_SECONDS, TokenIssuer
 from company_agent.mock.people import COMPANY, DEMO_USERS, PEOPLE
 from company_agent.mock.store import MockStore
@@ -45,6 +47,7 @@ def build_web_app(
     specialist_model: BaseChatModel | None = None,
 ) -> Starlette:
     tokens = TokenIssuer(settings.signing_secret())
+    team = Team.load(settings.team_file)
 
     def service(request: Request) -> ChatService:
         chat: ChatService = request.app.state.service
@@ -103,6 +106,7 @@ def build_web_app(
                     {"label": system.label, "available": system.name in found}
                     for system in settings.systems()
                 ],
+                "agents": _who_uses_what(team, toolbox),
                 "data_age_days": store.age_in_days(),
             }
         )
@@ -114,6 +118,18 @@ def build_web_app(
     async def show_thread(request: Request) -> Response:
         history = await service(request).history(person(request), request.path_params["thread_id"])
         return JSONResponse(history)
+
+    async def show_trace(request: Request) -> Response:
+        steps = await service(request).trace(person(request), request.path_params["thread_id"])
+        return JSONResponse({"steps": steps})
+
+    async def show_step(request: Request) -> Response:
+        turn = request.path_params["turn"]
+        step_id = request.query_params.get("id", "")
+        content = await service(request).step(
+            person(request), request.path_params["thread_id"], turn, step_id
+        )
+        return JSONResponse(content)
 
     async def ask(request: Request) -> Response:
         email = person(request)
@@ -174,6 +190,8 @@ def build_web_app(
             Route("/api/status", status),
             Route("/api/threads", list_threads),
             Route("/api/threads/{thread_id}", show_thread),
+            Route("/api/threads/{thread_id}/trace", show_trace),
+            Route("/api/threads/{thread_id}/trace/{turn:int}", show_step),
             Route("/api/ask", ask, methods=["POST"]),
             Route("/api/threads/{thread_id}/decisions", decide, methods=["POST"]),
             Route("/api/documents/{document_id}", download),
@@ -208,6 +226,22 @@ class SecurityHeaders:
             await send(message)
 
         await self._app(scope, receive, send_with_headers)
+
+
+def _who_uses_what(team: Team, toolbox: Toolbox) -> dict[str, list[dict[str, Any]]]:
+    """For the map: the agents of each mode with their systems. The first talks to the person."""
+
+    def entry(name: str, box: Toolbox) -> dict[str, Any]:
+        systems = dict.fromkeys(tool.system.label for tool in box.tools.values())
+        return {"name": name, "systems": list(systems)}
+
+    return {
+        "single": [entry("Assistant", toolbox)],
+        "team": [
+            entry("Coordinator", team.coordinator_toolbox(toolbox)),
+            *(entry(member.label, member.toolbox(toolbox)) for member in team.specialists),
+        ],
+    }
 
 
 async def _body(request: Request) -> dict[str, Any]:

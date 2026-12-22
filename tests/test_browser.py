@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -104,17 +105,17 @@ def test_a_demo_from_question_to_approval(opened: tuple, systems: Systems) -> No
     ]
     page.locator("#text").fill("Create an issue for the cover and log 2 hours")
     page.keyboard.press("Enter")
-    expect(page.locator(".approval")).to_have_count(2)
+    expect(page.locator("#conversation .approval")).to_have_count(2)
     expect(page.locator("#send")).to_be_disabled()
     picture(page, f"approval-{scheme}")
 
     # A reload in the middle keeps the waiting actions.
     page.reload()
     page.locator("#threads button").first.click()
-    expect(page.locator(".approval")).to_have_count(2)
-    page.locator(".approval").nth(0).get_by_role("button", name="Approve").click()
-    page.locator(".approval").nth(1).get_by_role("textbox").fill("already logged")
-    page.locator(".approval").nth(1).get_by_role("button", name="Reject").click()
+    expect(page.locator("#conversation .approval")).to_have_count(2)
+    page.locator("#conversation .approval").nth(0).get_by_role("button", name="Approve").click()
+    page.locator("#conversation .approval").nth(1).get_by_role("textbox").fill("already logged")
+    page.locator("#conversation .approval").nth(1).get_by_role("button", name="Reject").click()
     expect(page.locator(".answer").last).to_contain_text("Created HEL-14")
     expect(page.locator(".steps").last).to_contain_text("already logged")
     assert systems.store.read("jira")["issues"][-1]["title"] == "Cover for Marko"
@@ -167,13 +168,19 @@ def test_a_team_at_work(systems: Systems, browser: Browser) -> None:
         expect(page.locator("#mode")).to_have_value("team")
         page.locator("#text").fill("Who is away, what is urgent, any news?")
         page.keyboard.press("Enter")
-        expect(page.locator(".approval")).to_contain_text("For the Web specialist")
+        expect(page.locator("#conversation .approval")).to_contain_text("For the Web specialist")
         expect(page.locator(".task")).to_have_count(3)
         expect(page.locator(".task").last).to_contain_text("waits for your decision")
         expect(page.locator("#mode")).to_be_disabled()
         picture(page, "team-approval")
-        page.get_by_role("button", name="Approve").click()
-        expect(page.locator(".answer table")).to_be_visible()
+
+        # The panel shows that the web specialist waits, and the others are finished.
+        observe = page.locator("#observe")
+        expect(observe.locator(".node.waiting")).to_have_text(["You", "Web1 call"])
+        expect(observe.locator(".node.used", has_text="People")).to_contain_text("2 calls")
+        page.wait_for_timeout(2500)
+        page.get_by_role("button", name="Approve", exact=True).click()
+        expect(page.locator("#conversation .answer table")).to_be_visible()
 
         def check() -> None:
             page.locator(".step-box").evaluate("box => box.open = true")
@@ -197,3 +204,102 @@ def test_a_team_at_work(systems: Systems, browser: Browser) -> None:
         expect(page.locator("#mode")).to_have_value("single")
         assert problems == []
         page.close()
+
+
+def test_observing_a_team(systems: Systems, browser: Browser) -> None:
+    """Live, in a replay, and the content of single steps."""
+
+    def after(seconds: float, reply: AIMessage) -> Callable[[], Awaitable[AIMessage]]:
+        async def wait() -> AIMessage:
+            await asyncio.sleep(seconds)
+            return reply
+
+        return wait
+
+    away = ("bamboohr_whos_out", {"start_date": "2026-05-18", "end_date": "2026-05-22"})
+    salary = ("bamboohr_get_compensation", {"employee": "Viktor Stojanov"})
+    urgent = ("jira_search_issues", {"project": "HEL", "overdue_only": True})
+    model = ScriptedTeam(
+        replies={
+            "coordinator": [
+                after(
+                    0.6,
+                    calls(
+                        ("ask_people", {"task": "Who is away from 18 to 22 May 2026?"}),
+                        ("ask_projects", {"task": "Which issues of Helios are overdue?"}),
+                    ),
+                ),
+                after(0.8, AIMessage(ANSWER)),
+            ],
+            "people": [
+                after(1.0, calls(away, salary, away, away, away, ids="a")),
+                after(0.5, AIMessage("**Marko** is away.")),
+            ],
+            "projects": [
+                after(1.6, calls(urgent, ids="b")),
+                after(0.7, AIMessage("HEL-8 is overdue.")),
+            ],
+        }
+    )
+    settings = systems.settings.model_copy(update={"mode": "team"})
+    port = free_port()
+    app = build_web_app(settings, model, systems.store, "scripted")
+    with running_in_background(app, "127.0.0.1", port):
+        for scheme in ("light", "dark"):
+            page = browser.new_page(color_scheme=scheme, viewport={"width": 1440, "height": 900})
+            problems: list[str] = []
+            page.on("pageerror", lambda error, found=problems: found.append(str(error)))
+            page.goto(f"http://127.0.0.1:{port}")
+            observe = page.locator("#observe")
+            expect(observe.locator(".node")).to_have_count(12)
+            active = observe.locator(".node.agent.active > text:first-of-type")
+            if scheme == "light":
+                page.locator("#text").fill("Who is away, and what is urgent?")
+                page.keyboard.press("Enter")
+                expect(active).to_have_text(["Coordinator"])
+                expect(active).to_have_text(["People", "Projects"])
+                picture(page, "observe-live")
+            else:
+                page.locator("#threads button").first.click()
+            expect(page.locator("#conversation .answer table")).to_be_visible()
+            expect(active).to_have_count(0)
+            # Root, two specialists, six model calls, one tool call, and five others in one line.
+            expect(observe.locator(".row")).to_have_count(11)
+            group = observe.get_by_role("button", name="5 tool calls 1 failed")
+            group.click()
+            expect(observe.locator(".row")).to_have_count(16)
+            expect(observe.locator(".row", has_text="get compensation")).to_contain_text("failed")
+            picture(page, f"observe-done-{scheme}")
+            group.click()
+
+            # The slider goes back in time: in the middle both specialists were at work.
+            slider = observe.get_by_role("slider")
+            slider.evaluate("s => { s.value = 330; s.dispatchEvent(new Event('input')); }")
+            expect(active).to_have_text(["People", "Projects"])
+            picture(page, f"observe-replay-{scheme}")
+            observe.get_by_role("button", name="Replay").click()
+            expect(active).to_have_text(["Coordinator"], timeout=12_000)
+            observe.get_by_role("button", name="Stop").click()
+
+            # What did the specialist know? Only its instructions and its task.
+            observe.locator(".row.of-model").nth(1).locator(".row-open").click()
+            expect(observe.locator(".detail .message summary")).to_contain_text(
+                ["Instructions", "Request", "Tools it could use: ", "Reply of the model"]
+            )
+            expect(observe.locator(".detail")).to_contain_text("Who is away from 18 to 22 May")
+            expect(observe.locator(".detail")).not_to_contain_text("what is urgent")
+            picture(page, f"observe-detail-{scheme}")
+            observe.get_by_role("button", name="Back to the timeline").click()
+            observe.get_by_role("button", name="Hide the steps of People").click()
+            expect(observe.locator(".row")).to_have_count(8)
+            observe.get_by_role("button", name="Show the steps of People").click()
+
+            observe.get_by_role("button", name="Close").click()
+            expect(observe).to_be_hidden()
+            page.reload()
+            expect(page.locator("#observe-open")).to_be_visible()
+            page.locator("#threads button").first.click()
+            page.get_by_role("button", name="Observe this answer").click()
+            expect(observe.locator(".row")).to_have_count(11)
+            assert problems == []
+            page.close()

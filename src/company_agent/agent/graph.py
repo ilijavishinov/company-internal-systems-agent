@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -49,6 +50,7 @@ from company_agent.agent.team import Specialist, Team
 from company_agent.agent.toolbox import SystemTool, Toolbox
 from company_agent.audit import AuditLog, Decision
 from company_agent.mock.people import Person
+from company_agent.trace import ROOT, TurnTrace, readable
 
 logger = logging.getLogger(__name__)
 
@@ -87,9 +89,11 @@ class AgentContext:
     thread_id: str
     toolbox: Toolbox
     today: date
-    # Set while a specialist works: its label, and the call that gave it the task.
+    trace: TurnTrace
+    # Set while a specialist works: its label, the call that gave it the task, and its trace step.
     agent: str = ""
     task_id: str = ""
+    step: str = ROOT
 
 
 class Assignment(TypedDict):
@@ -129,10 +133,29 @@ def build_agent(
             update["tool_definitions"] = definitions
         return update
 
-    async def agent(state: AgentState) -> AgentState:
-        bound = model.bind_tools(state["tool_definitions"])
-        reply = await bound.ainvoke([SystemMessage(state["system_prompt"]), *state["messages"]])
-        return {"messages": [_usable(reply)]}
+    async def agent(state: AgentState, runtime: Runtime[AgentContext]) -> AgentState:
+        context, step = runtime.context, uuid.uuid4().hex
+        messages = [SystemMessage(state["system_prompt"]), *state["messages"]]
+        context.trace.start(
+            step,
+            "model",
+            str(getattr(model, "model", model._llm_type)),
+            context.step,
+            {
+                "messages": readable(messages),
+                "tools": [tool["name"] for tool in state["tool_definitions"]],
+            },
+            effort=getattr(model, "effort", None),
+        )
+        try:
+            reply = _usable(await model.bind_tools(state["tool_definitions"]).ainvoke(messages))
+        except BaseException as error:
+            context.trace.finish(step, "failed", {"error": type(error).__name__})
+            raise
+        context.trace.finish(
+            step, "ok", readable([reply])[0], usage=usage_of([reply]), calls=len(reply.tool_calls)
+        )
+        return {"messages": [reply]}
 
     def after_agent(state: AgentState) -> Literal["review", "stop", "__end__"]:
         if not _open_calls(state["messages"]):
@@ -152,7 +175,26 @@ def build_agent(
                 waiting.append({**_describe(runtime.context, tool, call), "reason": reason})
         if not waiting:
             return {}
+        # This node runs again after the decision. Its steps then continue with their first start.
+        context = runtime.context
+        for action in waiting:
+            context.trace.start(
+                f"{context.step}/{action['id']}/approval",
+                "approval",
+                action["tool"],
+                context.step,
+                {"arguments": action["arguments"], "reason": action["reason"]},
+                system=action["system"],
+            )
         answers = interrupt(waiting)
+        for action in waiting:
+            answer = answers.get(action["id"], {})
+            context.trace.finish(
+                f"{context.step}/{action['id']}/approval",
+                "ok",
+                answer,
+                decision="approved" if answer.get("approved") is True else "rejected",
+            )
         return {"decisions": {**state["decisions"], **answers}}
 
     async def tools(state: AgentState, runtime: Runtime[AgentContext]) -> AgentState:
@@ -247,6 +289,8 @@ def _specialist_node(member: Specialist, worker: Agent, audit: AuditLog) -> Any:
         write_event = get_stream_writer()
         write_event({"type": "tool_start", **shown})
         task = call["args"].get("task")
+        step = f"{context.step}/{call['id']}"
+        context.trace.start(step, "agent", member.label, context.step, {"task": task})
         if not toolbox.tools:
             message = _failed(call, f"The {member.label} specialist has no system available now.")
         elif not isinstance(task, str) or not task.strip():
@@ -260,7 +304,11 @@ def _specialist_node(member: Specialist, worker: Agent, audit: AuditLog) -> Any:
                         "tool_definitions": [t.definition() for t in toolbox.tools.values()],
                     },
                     context=replace(
-                        context, toolbox=toolbox, agent=member.label, task_id=str(call["id"])
+                        context,
+                        toolbox=toolbox,
+                        agent=member.label,
+                        task_id=str(call["id"]),
+                        step=step,
                     ),
                 )
             except GraphBubbleUp:
@@ -282,6 +330,9 @@ def _specialist_node(member: Specialist, worker: Agent, audit: AuditLog) -> Any:
                         report, tool_call_id=str(call["id"]), name=call["name"], status="success"
                     )
         message.additional_kwargs = {SHOWN_AS: shown}
+        context.trace.finish(
+            step, "failed" if message.status == "error" else "ok", {"report": str(message.text)}
+        )
         audit.record(
             person=context.person.email,
             thread=context.thread_id,
@@ -321,6 +372,16 @@ async def _run_call(
     tool = toolbox.tools.get(call["name"])
     description = _describe(context, tool, call)
     write_event = get_stream_writer()
+    step = f"{context.step}/{call_id}"
+    context.trace.start(
+        step,
+        "tool",
+        call["name"],
+        context.step,
+        {"arguments": call["args"]},
+        system=description["system"],
+        read_only=description["read_only"],
+    )
 
     def finish(message: ToolMessage, decision: Decision, ran: bool) -> ToolMessage:
         # Kept with the message, so that an old conversation can be shown without its systems.
@@ -336,6 +397,13 @@ async def _run_call(
             decision=decision,
             outcome=message.status if ran else "not run",
             detail=str(message.text)[:300] if message.status == "error" else "",
+        )
+        context.trace.finish(
+            step,
+            "failed" if message.status == "error" else "ok",
+            {"result": str(message.text)},
+            decision=decision,
+            ran=ran,
         )
         write_event({"type": "tool_end", **description, **outcome_of(message)})
         return message

@@ -15,6 +15,7 @@ from company_agent.audit import AuditLog
 from company_agent.mock.people import PEOPLE
 from company_agent.service import Conflict, NotFound
 from company_agent.settings import Settings, SystemConfig
+from company_agent.trace import TraceStore, TurnTrace
 from conftest import ANA, MARKO, TODAY, ScriptedModel, Systems, calls, collect, free_port
 
 NEW_ISSUE = ("jira_create_issue", {"project": "HEL", "title": "Cover for Marko"})
@@ -153,11 +154,12 @@ async def test_an_open_approval_survives_a_restart(systems: Systems) -> None:
 
 
 async def test_the_execution_step_checks_approval_itself(
-    systems: Systems, monkeypatch: pytest.MonkeyPatch
+    systems: Systems, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Even without the asking step, nothing runs without a decision."""
     toolbox = await systems.toolbox(ANA)
-    context = AgentContext(PEOPLE[ANA], "t", toolbox, TODAY)
+    trace = TurnTrace(TraceStore(tmp_path / "traces.sqlite"), "t", 1, lambda _: None)
+    context = AgentContext(PEOPLE[ANA], "t", toolbox, TODAY, trace)
     call = {"name": NEW_ISSUE[0], "args": NEW_ISSUE[1], "id": "c", "type": "tool_call"}
     monkeypatch.setattr(graph_module, "get_stream_writer", lambda: lambda _: None)
     audit = AuditLog(systems.settings.data_dir / "audit.jsonl")

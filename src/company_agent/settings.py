@@ -34,6 +34,8 @@ class Settings(BaseSettings):
         env_prefix="COMPANY_AGENT_", env_file=PROJECT_ROOT / ".env", extra="ignore"
     )
 
+    # Traces keep instructions, questions and results. False keeps only names, times and usage.
+    trace_content: bool = True
     data_dir: Path = PROJECT_ROOT / "var"
     systems_file: Path = PROJECT_ROOT / "config" / "systems.toml"
     team_file: Path = PROJECT_ROOT / "config" / "team.toml"

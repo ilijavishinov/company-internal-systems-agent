@@ -36,7 +36,7 @@ A **coordinator** talks to the person. Four **specialists** look things up. This
 4. Its last message is the report. Only the report goes back, as the result of the tool call.
 5. `tools` starts when the last specialist is finished. Then the coordinator reads the reports and answers, or gives new tasks.
 
-On the page, open the steps under an answer to see every task, call and report. In the terminal:
+The panel on the right of the page shows all of this while it happens. Press **Replay** afterwards and watch the map, then click the first model call of a specialist: its instructions and its task are all it knows. In the terminal:
 
 ```bash
 uv run company-agent ask "Who is away next week, and what urgent work do they have?" --mode team
